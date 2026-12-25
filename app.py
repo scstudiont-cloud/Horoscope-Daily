@@ -1,5 +1,6 @@
-import math
+import base64
 import datetime
+import math
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -10,36 +11,11 @@ st.set_page_config(
     layout="wide",
 )
 
-# CSS tùy chỉnh cho ô vuông lịch truyền thống
-st.markdown(
-    """
-    <style>
-    div[data-testid="stButton"] button {
-        width: 100%;
-        height: 88px;
-        white-space: pre-line;
-        line-height: 1.3;
-        font-size: 13px;
-        text-align: center;
-        border-radius: 10px;
-        padding: 6px 4px;
-    }
-    .day-detail-card {
-        border: 1px solid rgba(128,128,128,0.3);
-        border-radius: 12px;
-        padding: 18px 22px;
-        margin-top: 12px;
-        background-color: rgba(128,128,128,0.06);
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
 # ==============================================================================
 # 1. THUẬT TOÁN ĐỔI LỊCH DƯƠNG - ÂM VIỆT NAM (HỒ NGỌC ĐỨC, MÚI GIỜ +7)
 # ==============================================================================
 PI = math.pi
+
 
 def jd_from_date(dd: int, mm: int, yy: int) -> int:
     a = (14 - mm) // 12
@@ -57,6 +33,7 @@ def jd_from_date(dd: int, mm: int, yy: int) -> int:
     if jd < 2299161:
         jd = dd + (153 * m + 2) // 5 + 365 * y + y // 4 - 32083
     return jd
+
 
 def new_moon(k: int) -> float:
     T = k / 1236.85
@@ -90,8 +67,10 @@ def new_moon(k: int) -> float:
     )
     return Jd1 + C1 - deltat
 
+
 def get_new_moon_day(k: int, time_zone: float = 7.0) -> int:
     return int(new_moon(k) + 0.5 + time_zone / 24.0)
+
 
 def sun_longitude(jdn: float) -> float:
     T = (jdn - 2451545.0) / 36525.0
@@ -108,8 +87,10 @@ def sun_longitude(jdn: float) -> float:
     L = L - PI * 2 * int(L / (PI * 2))
     return L
 
+
 def get_sun_longitude(day_number: int, time_zone: float = 7.0) -> int:
     return int(sun_longitude(day_number - 0.5 - time_zone / 24.0) / PI * 6)
+
 
 def get_lunar_month_11(yy: int, time_zone: float = 7.0) -> int:
     off = jd_from_date(31, 12, yy) - 2415021
@@ -118,6 +99,7 @@ def get_lunar_month_11(yy: int, time_zone: float = 7.0) -> int:
     if get_sun_longitude(nm, time_zone) >= 9:
         nm = get_new_moon_day(k - 1, time_zone)
     return nm
+
 
 def get_leap_month_offset(a11: int, time_zone: float = 7.0) -> int:
     k = int((a11 - 2415021.076998695) / 29.530588853 + 0.5)
@@ -131,6 +113,7 @@ def get_leap_month_offset(a11: int, time_zone: float = 7.0) -> int:
         if not (arc != last and i < 14):
             break
     return i - 1
+
 
 def solar_to_lunar(dd: int, mm: int, yy: int, time_zone: float = 7.0):
     day_number = jd_from_date(dd, mm, yy)
@@ -162,12 +145,14 @@ def solar_to_lunar(dd: int, mm: int, yy: int, time_zone: float = 7.0):
         lunar_year -= 1
     return lunar_day, lunar_month, lunar_year, lunar_leap, day_number
 
+
 # ==============================================================================
 # 2. DỮ LIỆU CAN CHI, 60 HOA GIÁP NẠP ÂM & QUAN HỆ NGŨ HÀNH / ĐỊA CHI
 # ==============================================================================
 CAN = ["Giáp", "Ất", "Bính", "Đinh", "Mậu", "Kỷ", "Canh", "Tân", "Nhâm", "Quý"]
 CHI = ["Tý", "Sửu", "Dần", "Mão", "Thìn", "Tỵ", "Ngọ", "Mùi", "Thân", "Dậu", "Tuất", "Hợi"]
 THU = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"]
+THU_SHORT = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
 
 NAP_AM_60 = [
     ("Hải Trung Kim", "Kim"), ("Lư Trung Hỏa", "Hỏa"), ("Đại Lâm Mộc", "Mộc"),
@@ -207,6 +192,44 @@ LUC_HAI = {
     "Thân": "Hợi", "Hợi": "Thân", "Dậu": "Tuất", "Tuất": "Dậu",
 }
 
+# ==============================================================================
+# 3. BẢNG GIỜ HOÀNG ĐẠO (TÍNH THEO GIỜ LẺ VIỆT NAM GMT+7)
+# ==============================================================================
+CHI_HOUR_RANGE = {
+    "Tý": "23h-1h",
+    "Sửu": "1h-3h",
+    "Dần": "3h-5h",
+    "Mão": "5h-7h",
+    "Thìn": "7h-9h",
+    "Tỵ": "9h-11h",
+    "Ngọ": "11h-13h",
+    "Mùi": "13h-15h",
+    "Thân": "15h-17h",
+    "Dậu": "17h-19h",
+    "Tuất": "19h-21h",
+    "Hợi": "21h-23h",
+}
+
+# Từ khóa chữ "Đ" gạch chân theo đúng bảng ảnh đã cung cấp
+HOANG_DAO_TABLE = {
+    ("Dần", "Thân"): [("Tý", "Đi"), ("Sửu", "Đứng"), ("Thìn", "Đến"), ("Tỵ", "Đâu"), ("Mùi", "Được"), ("Tuất", "Đàn")],
+    ("Mão", "Dậu"): [("Tý", "Đếm"), ("Dần", "Động"), ("Mão", "Đào"), ("Ngọ", "Đưa"), ("Mùi", "Đón"), ("Dậu", "Đèo")],
+    ("Thìn", "Tuất"): [("Dần", "Đời"), ("Thìn", "Đường"), ("Tỵ", "Đi"), ("Thân", "Đẹp"), ("Dậu", "Đôi"), ("Hợi", "Đợi")],
+    ("Tỵ", "Hợi"): [("Sửu", "Đất"), ("Thìn", "Đến"), ("Ngọ", "Đắc"), ("Mùi", "Địa"), ("Tuất", "Đàn"), ("Hợi", "Đo")],
+    ("Tý", "Ngọ"): [("Tý", "Đẹp"), ("Sửu", "Đê"), ("Mão", "Đỗ"), ("Ngọ", "Đừng"), ("Thân", "Đợi"), ("Dậu", "Đò")],
+    ("Sửu", "Mùi"): [("Dần", "Đưa"), ("Mão", "Đường"), ("Tỵ", "Đèo"), ("Thân", "Đem"), ("Tuất", "Đần"), ("Hợi", "Điền")],
+}
+
+
+def get_hoang_dao_hours(chi_ngay: str):
+    for pair, hours in HOANG_DAO_TABLE.items():
+        if chi_ngay in pair:
+            detailed = [f"{chi} ({CHI_HOUR_RANGE[chi]} - \"{word}\")" for chi, word in hours]
+            short = [f"{chi} ({CHI_HOUR_RANGE[chi]})" for chi, _ in hours]
+            return short, detailed
+    return [], []
+
+
 def get_nap_am(can_idx: int, chi_idx: int):
     idx_60 = 0
     for k in range(60):
@@ -216,11 +239,13 @@ def get_nap_am(can_idx: int, chi_idx: int):
     nap_am_name, hanh = NAP_AM_60[idx_60 // 2]
     return f"{CAN[can_idx]} {CHI[chi_idx]}", nap_am_name, hanh
 
+
 def get_year_info(year: int):
     can_idx = (year + 6) % 10
     chi_idx = (year + 8) % 12
     canchi, nap_am, hanh = get_nap_am(can_idx, chi_idx)
     return canchi, CHI[chi_idx], nap_am, hanh
+
 
 def get_element_relation(menh_chu: str, menh_ngay: str):
     if menh_chu == menh_ngay:
@@ -234,6 +259,7 @@ def get_element_relation(menh_chu: str, menh_ngay: str):
     if KHAC[menh_ngay] == menh_chu:
         return "Ngày khắc Mệnh (Bất lợi)", -2
     return "Bình thường", 0
+
 
 def get_chi_relation(chi_chu: str, chi_ngay: str):
     if chi_chu == chi_ngay:
@@ -249,8 +275,9 @@ def get_chi_relation(chi_chu: str, chi_ngay: str):
         return "Lục hại", -1
     return "Không xung/hợp", 0
 
+
 # ==============================================================================
-# 3. BẢNG 11 SAO TỐT & 14 SAO XẤU (INDEX 0 = THÁNG GIÊNG)
+# 4. BẢNG 11 SAO TỐT & 14 SAO XẤU
 # ==============================================================================
 GOOD_STARS = [
     ("Thiên đức", "Tốt mọi việc", ["Đinh", "Thân", "Nhâm", "Tân", "Hợi", "Giáp", "Quý", "Dần", "Bính", "Ất", "Tỵ", "Canh"]),
@@ -283,6 +310,7 @@ BAD_STARS = [
     ("Hoang vu", "Xấu mọi việc", ["Tỵ Dậu Sửu", "Tỵ Dậu Sửu", "Tỵ Dậu Sửu", "Thân Tý Thìn", "Thân Tý Thìn", "Thân Tý Thìn", "Hợi Mão Mùi", "Hợi Mão Mùi", "Hợi Mão Mùi", "Dần Ngọ Tuất", "Dần Ngọ Tuất", "Dần Ngọ Tuất"]),
 ]
 
+
 def check_star_match(rule: str, can_ngay: str, chi_ngay: str, canchi_ngay: str) -> bool:
     if not rule:
         return False
@@ -290,6 +318,7 @@ def check_star_match(rule: str, can_ngay: str, chi_ngay: str, canchi_ngay: str) 
     if len(tokens) == 2 and tokens[0] in CAN and tokens[1] in CHI:
         return rule == canchi_ngay
     return (can_ngay in tokens) or (chi_ngay in tokens)
+
 
 def evaluate_day_for_owner(elem_score: int, chi_score: int, n_good: int, n_bad: int):
     total = elem_score + chi_score + n_good - n_bad
@@ -303,35 +332,141 @@ def evaluate_day_for_owner(elem_score: int, chi_score: int, n_good: int, n_bad: 
         return "Cần lưu ý", "⚠️", "#f97316", total
     return "Bất lợi / Xấu", "❌", "#ef4444", total
 
-# ==============================================================================
-# 4. GIAO DIỆN CHÍNH & SIDEBAR
-# ==============================================================================
-st.title("🌙 Phần Mềm Tính Tử Vi & Vận Trình Cát Hung")
 
-with st.sidebar:
-    st.header("👤 Thông tin Thân chủ")
-    birth_year = st.number_input("Năm sinh (Dương lịch)", min_value=1900, max_value=2100, value=1997, step=1)
+# ==============================================================================
+# 5. KHU VỰC NHẬP MỆNH CHỦ & ẢNH NỀN (ĐẶT NGAY TRÊN CÙNG)
+# ==============================================================================
+st.title("🌙 Tra Cứu Tử Vi, Vận Trình & Giờ Hoàng Đạo")
+
+today = datetime.date.today()
+
+with st.container(border=True):
+    c_year, c_month, c_syear, c_bg = st.columns([1.2, 1, 1, 1.5])
+    with c_year:
+        birth_year = st.number_input("Năm sinh thân chủ", min_value=1900, max_value=2100, value=1997, step=1)
+    with c_month:
+        sel_month = st.selectbox("Tháng dương lịch", list(range(1, 13)), index=today.month - 1)
+    with c_syear:
+        sel_year = st.number_input("Năm dương lịch", min_value=1900, max_value=2100, value=today.year, step=1)
+    with c_bg:
+        bg_file = st.file_uploader("Thay ảnh nền (BG)", type=["png", "jpg", "jpeg", "webp"])
+
     cc_chu, chi_chu, nap_am_chu, hanh_chu = get_year_info(int(birth_year))
+    overlay_opacity = 0.72
+    if bg_file is not None:
+        overlay_opacity = st.slider("Độ tối lớp phủ nền (để dễ đọc chữ)", 0.2, 0.92, 0.72, 0.05)
 
-    st.success(
-        f"**Tuổi:** {cc_chu}\n\n"
-        f"**Nạp âm:** {nap_am_chu}\n\n"
-        f"**Mệnh (Ngũ hành):** {hanh_chu}"
+    st.info(
+        f"👤 **Thân chủ:** {cc_chu} ({birth_year})  |  "
+        f"**Nạp âm:** {nap_am_chu}  |  "
+        f"**Mệnh:** {hanh_chu}"
     )
 
-    st.divider()
-    st.header("📅 Chọn tháng tra cứu")
-    today = datetime.date.today()
-    sel_month = st.selectbox("Tháng dương lịch", list(range(1, 13)), index=today.month - 1)
-    sel_year = st.number_input("Năm dương lịch", min_value=1900, max_value=2100, value=today.year, step=1)
+# Áp dụng ảnh nền BG nếu người dùng tải lên
+bg_css = ""
+if bg_file is not None:
+    b64 = base64.b64encode(bg_file.read()).decode("utf-8")
+    mime = bg_file.type or "image/jpeg"
+    bg_css = f"""
+    .stApp {{
+        background-image: linear-gradient(rgba(15,23,42,{overlay_opacity}), rgba(15,23,42,{overlay_opacity})),
+                          url("data:{mime};base64,{b64}");
+        background-size: cover;
+        background-position: center;
+        background-attachment: fixed;
+    }}
+    """
 
-    st.divider()
-    filter_opt = st.selectbox(
-        "Lọc nhanh ở bảng chi tiết",
-        ["Tất cả ngày", "Chỉ ngày Rất thuận lợi / Thuận lợi", "Chỉ ngày có Sao Tốt", "Chỉ ngày có Sao Xấu", "Chỉ ngày Tam hợp / Nhị hợp"],
-    )
+# CSS cho lịch 7 cột cố định (không bị xếp dọc trên điện thoại)
+st.markdown(
+    f"""
+    <style>
+    {bg_css}
+    .cal-grid {{
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 4px;
+        width: 100%;
+        margin-bottom: 12px;
+    }}
+    .cal-header {{
+        text-align: center;
+        font-weight: 700;
+        font-size: 12px;
+        padding: 6px 2px;
+        background: rgba(148,163,184,0.18);
+        border-radius: 6px;
+    }}
+    .cal-empty {{
+        background: transparent;
+        min-height: 58px;
+    }}
+    a.cal-cell {{
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-decoration: none !important;
+        color: inherit !important;
+        border: 1px solid rgba(148,163,184,0.35);
+        border-radius: 8px;
+        padding: 5px 2px;
+        min-height: 62px;
+        text-align: center;
+        background: rgba(30,41,59,0.55);
+        transition: transform 0.1s ease, border-color 0.15s ease;
+    }}
+    a.cal-cell:hover {{
+        border-color: #60a5fa;
+        transform: translateY(-1px);
+    }}
+    a.cal-cell.selected {{
+        border: 2px solid #38bdf8;
+        background: rgba(56,189,248,0.22);
+    }}
+    .cal-solar {{
+        font-weight: 700;
+        font-size: 14px;
+        line-height: 1.1;
+    }}
+    .cal-lunar {{
+        font-size: 10px;
+        opacity: 0.85;
+        line-height: 1.2;
+        margin-top: 2px;
+    }}
+    .cal-canchi {{
+        font-size: 9px;
+        opacity: 0.8;
+        line-height: 1.1;
+        margin-top: 1px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+    }}
+    @media (max-width: 600px) {{
+        .cal-grid {{ gap: 3px; }}
+        a.cal-cell {{ min-height: 54px; padding: 3px 1px; }}
+        .cal-solar {{ font-size: 12px; }}
+        .cal-lunar {{ font-size: 9px; }}
+        .cal-canchi {{ font-size: 8px; }}
+    }}
+    .day-detail-card {{
+        border: 1px solid rgba(148,163,184,0.35);
+        border-radius: 12px;
+        padding: 16px 18px;
+        margin-top: 10px;
+        background-color: rgba(15,23,42,0.55);
+    }}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
-# Tính số ngày trong tháng
+# ==============================================================================
+# 6. TÍNH TOÁN DỮ LIỆU CẢ THÁNG
+# ==============================================================================
 if sel_month == 12:
     days_in_month = (datetime.date(int(sel_year) + 1, 1, 1) - datetime.date(int(sel_year), 12, 1)).days
 else:
@@ -362,6 +497,7 @@ for d in range(1, days_in_month + 1):
     elem_text, elem_score = get_element_relation(hanh_chu, hanh_ngay)
     chi_text, chi_score = get_chi_relation(chi_chu, chi_ngay)
     verdict, icon, color, score = evaluate_day_for_owner(elem_score, chi_score, len(cat_list), len(hung_list))
+    hd_short, hd_detailed = get_hoang_dao_hours(chi_ngay)
 
     leap_str = " (Nhuận)" if l_leap else ""
     lunar_str = f"{l_day:02d}/{l_month:02d}{leap_str}"
@@ -380,40 +516,34 @@ for d in range(1, days_in_month + 1):
         "Can Chi": canchi_ngay,
         "Mệnh của ngày": f"{nap_am_ngay} ({hanh_ngay})",
         "Quan hệ Mệnh / Tuổi": f"{elem_text} | {chi_text}",
+        "Giờ Hoàng Đạo": ", ".join(hd_short),
         "Cát (Sao Tốt)": ", ".join(cat_list),
         "Hung (Sao Xấu)": ", ".join(hung_list),
         "Mô tả ngày (theo sao)": " ; ".join(desc_list) if desc_list else "Không có sao đặc biệt",
         "_elem_text": elem_text,
         "_chi_rel": chi_text,
-        "_cat_list": cat_list,
-        "_hung_list": hung_list,
+        "_hd_detailed": hd_detailed,
         "_desc_list": desc_list,
     })
 
-st.caption(
-    f"Thân chủ: **{cc_chu} ({birth_year}) — {nap_am_chu} ({hanh_chu})**  |  "
-    f"Tháng tra cứu: **{sel_month:02d}/{int(sel_year)}**"
-)
+# Lấy ngày đang chọn từ URL query param để click được trực tiếp trên lưới HTML
+qp_day = st.query_params.get("day")
+if qp_day and str(qp_day).isdigit():
+    selected_day = max(1, min(days_in_month, int(qp_day)))
+else:
+    selected_day = today.day if (today.year == int(sel_year) and today.month == sel_month) else 1
 
-# Quản lý ngày đang chọn trên lịch ô vuông
-state_key = "selected_calendar_day"
-month_tag = f"{int(sel_year)}-{sel_month}"
-if st.session_state.get("last_month_tag") != month_tag:
-    st.session_state[state_key] = today.day if (today.year == int(sel_year) and today.month == sel_month) else 1
-    st.session_state["last_month_tag"] = month_tag
-
-# ------------------------------------------------------------------------------
-# 3 TAB: BIỂU ĐỒ VẬN TRÌNH | LỊCH Ô VUÔNG | BẢNG CHI TIẾT
-# ------------------------------------------------------------------------------
+# ==============================================================================
+# 7. BA TAB: BIỂU ĐỒ | LỊCH Ô VUÔNG (CHUẨN MOBILE) | BẢNG CSV
+# ==============================================================================
 tab_chart, tab_cal, tab_table = st.tabs([
     "📈 Biểu đồ vận trình tháng",
     "🗓️ Lịch ô vuông truyền thống",
     "📋 Bảng dữ liệu & Xuất CSV",
 ])
 
-# --- TAB 1: BIỂU ĐỒ ĐƯỜNG VẬN TRÌNH ---
+# --- TAB 1: BIỂU ĐỒ VẬN TRÌNH ---
 with tab_chart:
-    st.subheader(f"Biểu đồ vận trình tháng {sel_month:02d}/{int(sel_year)}")
     x_days = [r["day"] for r in records]
     y_scores = [r["score"] for r in records]
     marker_colors = [r["color"] for r in records]
@@ -423,6 +553,7 @@ with tab_chart:
             f"Âm lịch: {r['Ngày Âm']}<br>"
             f"Can Chi: {r['Can Chi']} — {r['Mệnh của ngày']}<br>"
             f"Đánh giá: <b>{r['icon']} {r['verdict']}</b> (Điểm: {r['score']})<br>"
+            f"Giờ Hoàng Đạo: {r['Giờ Hoàng Đạo']}<br>"
             f"Cát: {r['Cát (Sao Tốt)'] or 'Không'}<br>"
             f"Hung: {r['Hung (Sao Xấu)'] or 'Không'}"
         )
@@ -433,125 +564,120 @@ with tab_chart:
     max_y = max(max(y_scores), 5) + 1
 
     fig = go.Figure()
-
-    # Các vùng màu phân tầng vận trình
-    zones = [
-        (4, max_y, "rgba(34,197,94,0.10)"),     # Rất thuận lợi
-        (2, 4, "rgba(74,222,128,0.08)"),        # Thuận lợi
-        (0, 2, "rgba(234,179,8,0.08)"),         # Bình thường
-        (-2, 0, "rgba(249,115,22,0.08)"),       # Cần lưu ý
-        (min_y, -2, "rgba(239,68,68,0.10)"),    # Bất lợi / Xấu
-    ]
-    for y0, y1, fill in zones:
+    for y0, y1, fill in [
+        (4, max_y, "rgba(34,197,94,0.12)"),
+        (2, 4, "rgba(74,222,128,0.09)"),
+        (0, 2, "rgba(234,179,8,0.09)"),
+        (-2, 0, "rgba(249,115,22,0.09)"),
+        (min_y, -2, "rgba(239,68,68,0.12)"),
+    ]:
         fig.add_hrect(y0=y0, y1=y1, fillcolor=fill, line_width=0, layer="below")
 
-    fig.add_hline(y=0, line_dash="dash", line_color="rgba(150,150,150,0.6)")
-
+    fig.add_hline(y=0, line_dash="dash", line_color="rgba(200,200,200,0.5)")
     fig.add_trace(
         go.Scatter(
             x=x_days,
             y=y_scores,
             mode="lines+markers",
-            line=dict(color="#60a5fa", width=3, shape="spline", smoothing=0.5),
-            marker=dict(size=10, color=marker_colors, line=dict(width=1.5, color="#111827")),
+            line=dict(color="#38bdf8", width=3, shape="spline", smoothing=0.5),
+            marker=dict(size=9, color=marker_colors, line=dict(width=1.2, color="#0f172a")),
             text=hover_texts,
             hovertemplate="%{text}<extra></extra>",
             name="Điểm vận trình",
         )
     )
-
     fig.update_layout(
-        height=440,
-        margin=dict(l=20, r=20, t=20, b=30),
+        height=420,
+        margin=dict(l=16, r=16, t=18, b=28),
+        paper_bgcolor="rgba(15,23,42,0.45)",
+        plot_bgcolor="rgba(15,23,42,0.25)",
         xaxis=dict(title="Ngày dương lịch", dtick=1, range=[0.5, days_in_month + 0.5]),
         yaxis=dict(
-            title="Mức vận trình",
+            title="Vận trình",
             tickmode="array",
             tickvals=[-3, -1, 1, 3, 5],
-            ticktext=["Xấu / Bất lợi", "Cần lưu ý", "Bình thường", "Thuận lợi", "Rất thuận lợi"],
+            ticktext=["Xấu", "Lưu ý", "Bình thường", "Thuận lợi", "Rất thuận"],
             range=[min_y, max_y],
         ),
         hovermode="x unified",
     )
-
     st.plotly_chart(fig, use_container_width=True)
 
-    # Thống kê nhanh
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("🌟 Rất thuận lợi", sum(1 for r in records if r["verdict"] == "Rất thuận lợi"))
+    c1.metric("🌟 Rất thuận", sum(1 for r in records if r["verdict"] == "Rất thuận lợi"))
     c2.metric("✅ Thuận lợi", sum(1 for r in records if r["verdict"] == "Thuận lợi"))
     c3.metric("⚖️ Bình thường", sum(1 for r in records if r["verdict"] == "Bình thường"))
-    c4.metric("⚠️ Cần lưu ý", sum(1 for r in records if r["verdict"] == "Cần lưu ý"))
-    c5.metric("❌ Bất lợi / Xấu", sum(1 for r in records if r["verdict"] == "Bất lợi / Xấu"))
+    c4.metric("⚠️ Lưu ý", sum(1 for r in records if r["verdict"] == "Cần lưu ý"))
+    c5.metric("❌ Bất lợi", sum(1 for r in records if r["verdict"] == "Bất lợi / Xấu"))
 
-# --- TAB 2: LỊCH Ô VUÔNG TRUYỀN THỐNG ---
+# --- TAB 2: LỊCH Ô VUÔNG TRUYỀN THỐNG (GIỮ 7 CỘT TRÊN ĐIỆN THOẠI) ---
 with tab_cal:
-    st.subheader(f"Lịch truyền thống tháng {sel_month:02d}/{int(sel_year)} (Nhấn vào ô ngày để xem chi tiết)")
+    st.caption("Chạm vào bất kỳ ô ngày nào để xem chi tiết mệnh chủ & Giờ Hoàng Đạo ở bên dưới.")
+    first_weekday = records[0]["weekday_idx"]
 
-    # Tiêu đề Thứ 2 -> Chủ Nhật
-    header_cols = st.columns(7)
-    for idx, day_name in enumerate(THU):
-        header_cols[idx].markdown(f"<div style='text-align:center;font-weight:700;padding:4px 0;'>{day_name}</div>", unsafe_allow_html=True)
+    grid_html = ['<div class="cal-grid">']
+    for name in THU_SHORT:
+        grid_html.append(f'<div class="cal-header">{name}</div>')
 
-    first_weekday = records[0]["weekday_idx"]  # 0=Thứ 2, 6=Chủ Nhật
-    cells = [None] * first_weekday + records
-    while len(cells) % 7 != 0:
-        cells.append(None)
+    for _ in range(first_weekday):
+        grid_html.append('<div class="cal-empty"></div>')
 
-    for w in range(0, len(cells), 7):
-        cols = st.columns(7)
-        for i in range(7):
-            item = cells[w + i]
-            if item is None:
-                cols[i].write("")
-            else:
-                d_num = item["day"]
-                is_selected = st.session_state.get(state_key) == d_num
-                lunar_short = item["Ngày Âm"].split(" ")[0]
-                label = f"{item['icon']} {d_num}\nÂm: {lunar_short}\n{item['Can Chi']}"
-                if cols[i].button(
-                    label,
-                    key=f"cal_btn_{month_tag}_{d_num}",
-                    type="primary" if is_selected else "secondary",
-                    use_container_width=True,
-                ):
-                    st.session_state[state_key] = d_num
-                    st.rerun()
+    for r in records:
+        d_num = r["day"]
+        sel_cls = " selected" if d_num == selected_day else ""
+        lunar_short = r["Ngày Âm"].split(" ")[0]
+        grid_html.append(
+            f'<a class="cal-cell{sel_cls}" href="?day={d_num}" target="_self">'
+            f'<span class="cal-solar">{r["icon"]} {d_num}</span>'
+            f'<span class="cal-lunar">{lunar_short}</span>'
+            f'<span class="cal-canchi">{r["Can Chi"]}</span>'
+            f'</a>'
+        )
+    grid_html.append("</div>")
+    st.markdown("".join(grid_html), unsafe_allow_html=True)
 
-    # Khung chi tiết ngày đang chọn
-    selected_day = st.session_state.get(state_key, 1)
     sel_rec = next((r for r in records if r["day"] == selected_day), records[0])
-
     st.markdown('<div class="day-detail-card">', unsafe_allow_html=True)
-    col_l, col_r = st.columns([1.1, 1.4])
+    col_l, col_r = st.columns([1.05, 1.35])
     with col_l:
         st.markdown(f"### {sel_rec['icon']} {sel_rec['Ngày Dương']} ({sel_rec['Thứ']})")
         st.markdown(
-            f"- **Ngày Âm lịch:** {sel_rec['Ngày Âm']}\n"
+            f"- **Âm lịch:** {sel_rec['Ngày Âm']}\n"
             f"- **Can Chi ngày:** {sel_rec['Can Chi']}\n"
             f"- **Mệnh của ngày:** {sel_rec['Mệnh của ngày']}\n"
-            f"- **Đánh giá với tuổi {cc_chu} ({birth_year}):** **{sel_rec['verdict']}** (Điểm: `{sel_rec['score']}`)"
+            f"- **Đánh giá với tuổi {cc_chu}:** **{sel_rec['verdict']}** (Điểm: `{sel_rec['score']}`)"
         )
+        st.markdown("**⏰ Giờ Hoàng Đạo (theo chữ Đ gạch chân, giờ lẻ GMT+7):**")
+        for line in sel_rec["_hd_detailed"]:
+            st.markdown(f"- {line}")
     with col_r:
         st.markdown("#### 🔍 Phân tích tương hợp & Sao trong ngày")
         st.markdown(
             f"- **Ngũ hành:** {sel_rec['_elem_text']}\n"
             f"- **Địa chi:** {sel_rec['_chi_rel']}\n"
-            f"- **Cát (Sao tốt):** {sel_rec['Cát (Sao Tốt)'] or 'Không có'}\n"
-            f"- **Hung (Sao xấu):** {sel_rec['Hung (Sao Xấu)'] or 'Không có'}"
+            f"- **Cát (Sao Tốt):** {sel_rec['Cát (Sao Tốt)'] or 'Không có'}\n"
+            f"- **Hung (Sao Xấu):** {sel_rec['Hung (Sao Xấu)'] or 'Không có'}"
         )
         if sel_rec["_desc_list"]:
             st.markdown("**Mô tả chi tiết theo sao:**")
             for line in sel_rec["_desc_list"]:
-                st.markdown(f"  - {line}")
+                st.markdown(f"- {line}")
         else:
             st.markdown("**Mô tả:** Không trùng sao đặc biệt nào trong bảng.")
-    st.markdown('</div>', unsafe_allow_html=True)
+    st.markdown("</div>", unsafe_allow_html=True)
 
-# --- TAB 3: BẢNG DỮ LIỆU & XUẤT CSV ---
+# --- TAB 3: BẢNG DỮ LIỆU & XUẤT CSV (MẶC ĐỊNH RÚT GỌN) ---
 with tab_table:
-    df = pd.DataFrame(records)
+    f_col1, f_col2 = st.columns([1.4, 1.2])
+    with f_col1:
+        filter_opt = st.selectbox(
+            "Lọc nhanh ngày",
+            ["Tất cả ngày", "Chỉ ngày Rất thuận lợi / Thuận lợi", "Chỉ ngày có Sao Tốt", "Chỉ ngày có Sao Xấu", "Chỉ ngày Tam hợp / Nhị hợp"],
+        )
+    with f_col2:
+        compact_mode = st.checkbox("Rút gọn mô tả sao & ngày (mặc định)", value=True)
 
+    df = pd.DataFrame(records)
     if filter_opt == "Chỉ ngày Rất thuận lợi / Thuận lợi":
         df = df[df["verdict"].isin(["Rất thuận lợi", "Thuận lợi"])]
     elif filter_opt == "Chỉ ngày có Sao Tốt":
@@ -561,20 +687,35 @@ with tab_table:
     elif filter_opt == "Chỉ ngày Tam hợp / Nhị hợp":
         df = df[df["_chi_rel"].isin(["Tam hợp", "Nhị hợp"])]
 
-    display_cols = [
-        "Đánh giá với Mệnh chủ",
-        "Ngày Dương",
-        "Ngày Âm",
-        "Thứ",
-        "Can Chi",
-        "Mệnh của ngày",
-        "Quan hệ Mệnh / Tuổi",
-        "Cát (Sao Tốt)",
-        "Hung (Sao Xấu)",
-        "Mô tả ngày (theo sao)",
-    ]
+    if compact_mode:
+        display_cols = [
+            "Đánh giá với Mệnh chủ",
+            "Ngày Dương",
+            "Ngày Âm",
+            "Thứ",
+            "Can Chi",
+            "Mệnh của ngày",
+            "Giờ Hoàng Đạo",
+            "Cát (Sao Tốt)",
+            "Hung (Sao Xấu)",
+        ]
+    else:
+        display_cols = [
+            "Đánh giá với Mệnh chủ",
+            "Ngày Dương",
+            "Ngày Âm",
+            "Thứ",
+            "Can Chi",
+            "Mệnh của ngày",
+            "Quan hệ Mệnh / Tuổi",
+            "Giờ Hoàng Đạo",
+            "Cát (Sao Tốt)",
+            "Hung (Sao Xấu)",
+            "Mô tả ngày (theo sao)",
+        ]
+
     df_display = df[display_cols]
-    st.dataframe(df_display, use_container_width=True, hide_index=True, height=580)
+    st.dataframe(df_display, use_container_width=True, hide_index=True, height=560)
 
     csv_data = df_display.to_csv(index=False).encode("utf-8-sig")
     st.download_button(
