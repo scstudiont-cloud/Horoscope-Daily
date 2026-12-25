@@ -1,9 +1,11 @@
 import base64
 import datetime
+import json
 import math
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(
     page_title="Tra Cứu Tử Vi - Cát Hung Theo Mệnh Chủ",
@@ -152,7 +154,6 @@ def solar_to_lunar(dd: int, mm: int, yy: int, time_zone: float = 7.0):
 CAN = ["Giáp", "Ất", "Bính", "Đinh", "Mậu", "Kỷ", "Canh", "Tân", "Nhâm", "Quý"]
 CHI = ["Tý", "Sửu", "Dần", "Mão", "Thìn", "Tỵ", "Ngọ", "Mùi", "Thân", "Dậu", "Tuất", "Hợi"]
 THU = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"]
-THU_SHORT = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
 
 NAP_AM_60 = [
     ("Hải Trung Kim", "Kim"), ("Lư Trung Hỏa", "Hỏa"), ("Đại Lâm Mộc", "Mộc"),
@@ -210,7 +211,6 @@ CHI_HOUR_RANGE = {
     "Hợi": "21h-23h",
 }
 
-# Từ khóa chữ "Đ" gạch chân theo đúng bảng ảnh đã cung cấp
 HOANG_DAO_TABLE = {
     ("Dần", "Thân"): [("Tý", "Đi"), ("Sửu", "Đứng"), ("Thìn", "Đến"), ("Tỵ", "Đâu"), ("Mùi", "Được"), ("Tuất", "Đàn")],
     ("Mão", "Dậu"): [("Tý", "Đếm"), ("Dần", "Động"), ("Mão", "Đào"), ("Ngọ", "Đưa"), ("Mùi", "Đón"), ("Dậu", "Đèo")],
@@ -363,106 +363,23 @@ with st.container(border=True):
     )
 
 # Áp dụng ảnh nền BG nếu người dùng tải lên
-bg_css = ""
 if bg_file is not None:
     b64 = base64.b64encode(bg_file.read()).decode("utf-8")
     mime = bg_file.type or "image/jpeg"
-    bg_css = f"""
-    .stApp {{
-        background-image: linear-gradient(rgba(15,23,42,{overlay_opacity}), rgba(15,23,42,{overlay_opacity})),
-                          url("data:{mime};base64,{b64}");
-        background-size: cover;
-        background-position: center;
-        background-attachment: fixed;
-    }}
-    """
-
-# CSS cho lịch 7 cột cố định (không bị xếp dọc trên điện thoại)
-st.markdown(
-    f"""
-    <style>
-    {bg_css}
-    .cal-grid {{
-        display: grid;
-        grid-template-columns: repeat(7, minmax(0, 1fr));
-        gap: 4px;
-        width: 100%;
-        margin-bottom: 12px;
-    }}
-    .cal-header {{
-        text-align: center;
-        font-weight: 700;
-        font-size: 12px;
-        padding: 6px 2px;
-        background: rgba(148,163,184,0.18);
-        border-radius: 6px;
-    }}
-    .cal-empty {{
-        background: transparent;
-        min-height: 58px;
-    }}
-    a.cal-cell {{
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-decoration: none !important;
-        color: inherit !important;
-        border: 1px solid rgba(148,163,184,0.35);
-        border-radius: 8px;
-        padding: 5px 2px;
-        min-height: 62px;
-        text-align: center;
-        background: rgba(30,41,59,0.55);
-        transition: transform 0.1s ease, border-color 0.15s ease;
-    }}
-    a.cal-cell:hover {{
-        border-color: #60a5fa;
-        transform: translateY(-1px);
-    }}
-    a.cal-cell.selected {{
-        border: 2px solid #38bdf8;
-        background: rgba(56,189,248,0.22);
-    }}
-    .cal-solar {{
-        font-weight: 700;
-        font-size: 14px;
-        line-height: 1.1;
-    }}
-    .cal-lunar {{
-        font-size: 10px;
-        opacity: 0.85;
-        line-height: 1.2;
-        margin-top: 2px;
-    }}
-    .cal-canchi {{
-        font-size: 9px;
-        opacity: 0.8;
-        line-height: 1.1;
-        margin-top: 1px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        max-width: 100%;
-    }}
-    @media (max-width: 600px) {{
-        .cal-grid {{ gap: 3px; }}
-        a.cal-cell {{ min-height: 54px; padding: 3px 1px; }}
-        .cal-solar {{ font-size: 12px; }}
-        .cal-lunar {{ font-size: 9px; }}
-        .cal-canchi {{ font-size: 8px; }}
-    }}
-    .day-detail-card {{
-        border: 1px solid rgba(148,163,184,0.35);
-        border-radius: 12px;
-        padding: 16px 18px;
-        margin-top: 10px;
-        background-color: rgba(15,23,42,0.55);
-    }}
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+    st.markdown(
+        f"""
+        <style>
+        .stApp {{
+            background-image: linear-gradient(rgba(15,23,42,{overlay_opacity}), rgba(15,23,42,{overlay_opacity})),
+                              url("data:{mime};base64,{b64}");
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 # ==============================================================================
 # 6. TÍNH TOÁN DỮ LIỆU CẢ THÁNG
@@ -526,15 +443,10 @@ for d in range(1, days_in_month + 1):
         "_desc_list": desc_list,
     })
 
-# Lấy ngày đang chọn từ URL query param để click được trực tiếp trên lưới HTML
-qp_day = st.query_params.get("day")
-if qp_day and str(qp_day).isdigit():
-    selected_day = max(1, min(days_in_month, int(qp_day)))
-else:
-    selected_day = today.day if (today.year == int(sel_year) and today.month == sel_month) else 1
+default_day = today.day if (today.year == int(sel_year) and today.month == sel_month) else 1
 
 # ==============================================================================
-# 7. BA TAB: BIỂU ĐỒ | LỊCH Ô VUÔNG (CHUẨN MOBILE) | BẢNG CSV
+# 7. BA TAB: BIỂU ĐỒ | LỊCH Ô VUÔNG (JS TỨC THÌ) | BẢNG CSV
 # ==============================================================================
 tab_chart, tab_cal, tab_table = st.tabs([
     "📈 Biểu đồ vận trình tháng",
@@ -610,61 +522,201 @@ with tab_chart:
     c4.metric("⚠️ Lưu ý", sum(1 for r in records if r["verdict"] == "Cần lưu ý"))
     c5.metric("❌ Bất lợi", sum(1 for r in records if r["verdict"] == "Bất lợi / Xấu"))
 
-# --- TAB 2: LỊCH Ô VUÔNG TRUYỀN THỐNG (GIỮ 7 CỘT TRÊN ĐIỆN THOẠI) ---
+# --- TAB 2: LỊCH Ô VUÔNG TRUYỀN THỐNG (CHUYỂN NGÀY TỨC THÌ BẰNG JS, KHÔNG RELOAD) ---
 with tab_cal:
-    st.caption("Chạm vào bất kỳ ô ngày nào để xem chi tiết mệnh chủ & Giờ Hoàng Đạo ở bên dưới.")
+    st.caption("Chạm vào bất kỳ ô ngày nào để cập nhật ngay thông tin bên dưới (không tải lại trang).")
+
     first_weekday = records[0]["weekday_idx"]
+    cal_payload = [
+        {
+            "day": r["day"],
+            "icon": r["icon"],
+            "solar": r["Ngày Dương"],
+            "weekday": r["Thứ"],
+            "lunar": r["Ngày Âm"],
+            "lunar_short": r["Ngày Âm"].split(" ")[0],
+            "canchi": r["Can Chi"],
+            "menh_ngay": r["Mệnh của ngày"],
+            "verdict": r["verdict"],
+            "score": r["score"],
+            "elem_text": r["_elem_text"],
+            "chi_rel": r["_chi_rel"],
+            "hd_detailed": r["_hd_detailed"],
+            "cat": r["Cát (Sao Tốt)"] or "Không có",
+            "hung": r["Hung (Sao Xấu)"] or "Không có",
+            "desc_list": r["_desc_list"],
+        }
+        for r in records
+    ]
 
-    grid_html = ['<div class="cal-grid">']
-    for name in THU_SHORT:
-        grid_html.append(f'<div class="cal-header">{name}</div>')
+    cal_json = json.dumps(cal_payload, ensure_ascii=False)
+    owner_label = f"{cc_chu} ({birth_year})"
 
-    for _ in range(first_weekday):
-        grid_html.append('<div class="cal-empty"></div>')
+    cal_component_html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="utf-8">
+    <style>
+      * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+      body {{ margin: 0; padding: 2px; background: transparent; color: #f1f5f9; }}
+      .cal-grid {{
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 4px;
+        width: 100%;
+        margin-bottom: 12px;
+      }}
+      .cal-header {{
+        text-align: center;
+        font-weight: 700;
+        font-size: 12px;
+        padding: 6px 2px;
+        background: rgba(148,163,184,0.22);
+        border-radius: 6px;
+      }}
+      .cal-empty {{
+        min-height: 56px;
+      }}
+      .cal-cell {{
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid rgba(148,163,184,0.35);
+        border-radius: 8px;
+        padding: 5px 2px;
+        min-height: 60px;
+        text-align: center;
+        background: rgba(30,41,59,0.65);
+        color: #f8fafc;
+        cursor: pointer;
+        user-select: none;
+        transition: border-color 0.12s ease, background 0.12s ease;
+      }}
+      .cal-cell:hover {{
+        border-color: #60a5fa;
+      }}
+      .cal-cell.selected {{
+        border: 2px solid #38bdf8;
+        background: rgba(56,189,248,0.28);
+      }}
+      .cal-solar {{ font-weight: 700; font-size: 14px; line-height: 1.15; }}
+      .cal-lunar {{ font-size: 10px; opacity: 0.88; margin-top: 2px; }}
+      .cal-canchi {{
+        font-size: 9px;
+        opacity: 0.82;
+        margin-top: 1px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }}
+      .detail-card {{
+        border: 1px solid rgba(148,163,184,0.38);
+        border-radius: 12px;
+        padding: 16px 18px;
+        background: rgba(15,23,42,0.72);
+        display: grid;
+        grid-template-columns: 1fr 1.25fr;
+        gap: 16px;
+      }}
+      .detail-card h3 {{ margin: 0 0 8px 0; font-size: 19px; }}
+      .detail-card h4 {{ margin: 0 0 8px 0; font-size: 15px; color: #7dd3fc; }}
+      .detail-card ul {{ margin: 4px 0 10px 18px; padding: 0; font-size: 13.5px; line-height: 1.5; }}
+      .sub-title {{ font-weight: 700; font-size: 13.5px; margin-top: 8px; color: #fde047; }}
+      @media (max-width: 650px) {{
+        .cal-grid {{ gap: 3px; }}
+        .cal-cell {{ min-height: 54px; padding: 3px 1px; }}
+        .cal-solar {{ font-size: 12px; }}
+        .cal-lunar {{ font-size: 9px; }}
+        .cal-canchi {{ font-size: 8px; }}
+        .detail-card {{ grid-template-columns: 1fr; padding: 14px; gap: 10px; }}
+      }}
+    </style>
+    </head>
+    <body>
+      <div id="cal-grid" class="cal-grid"></div>
+      <div id="detail-card" class="detail-card"></div>
 
-    for r in records:
-        d_num = r["day"]
-        sel_cls = " selected" if d_num == selected_day else ""
-        lunar_short = r["Ngày Âm"].split(" ")[0]
-        grid_html.append(
-            f'<a class="cal-cell{sel_cls}" href="?day={d_num}" target="_self">'
-            f'<span class="cal-solar">{r["icon"]} {d_num}</span>'
-            f'<span class="cal-lunar">{lunar_short}</span>'
-            f'<span class="cal-canchi">{r["Can Chi"]}</span>'
-            f'</a>'
-        )
-    grid_html.append("</div>")
-    st.markdown("".join(grid_html), unsafe_allow_html=True)
+      <script>
+        const days = {cal_json};
+        const firstWeekday = {first_weekday};
+        const headers = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+        const ownerLabel = {json.dumps(owner_label, ensure_ascii=False)};
+        let selectedDay = {default_day};
 
-    sel_rec = next((r for r in records if r["day"] == selected_day), records[0])
-    st.markdown('<div class="day-detail-card">', unsafe_allow_html=True)
-    col_l, col_r = st.columns([1.05, 1.35])
-    with col_l:
-        st.markdown(f"### {sel_rec['icon']} {sel_rec['Ngày Dương']} ({sel_rec['Thứ']})")
-        st.markdown(
-            f"- **Âm lịch:** {sel_rec['Ngày Âm']}\n"
-            f"- **Can Chi ngày:** {sel_rec['Can Chi']}\n"
-            f"- **Mệnh của ngày:** {sel_rec['Mệnh của ngày']}\n"
-            f"- **Đánh giá với tuổi {cc_chu}:** **{sel_rec['verdict']}** (Điểm: `{sel_rec['score']}`)"
-        )
-        st.markdown("**⏰ Giờ Hoàng Đạo (theo chữ Đ gạch chân, giờ lẻ GMT+7):**")
-        for line in sel_rec["_hd_detailed"]:
-            st.markdown(f"- {line}")
-    with col_r:
-        st.markdown("#### 🔍 Phân tích tương hợp & Sao trong ngày")
-        st.markdown(
-            f"- **Ngũ hành:** {sel_rec['_elem_text']}\n"
-            f"- **Địa chi:** {sel_rec['_chi_rel']}\n"
-            f"- **Cát (Sao Tốt):** {sel_rec['Cát (Sao Tốt)'] or 'Không có'}\n"
-            f"- **Hung (Sao Xấu):** {sel_rec['Hung (Sao Xấu)'] or 'Không có'}"
-        )
-        if sel_rec["_desc_list"]:
-            st.markdown("**Mô tả chi tiết theo sao:**")
-            for line in sel_rec["_desc_list"]:
-                st.markdown(f"- {line}")
-        else:
-            st.markdown("**Mô tả:** Không trùng sao đặc biệt nào trong bảng.")
-    st.markdown("</div>", unsafe_allow_html=True)
+        const gridEl = document.getElementById("cal-grid");
+        const detailEl = document.getElementById("detail-card");
+
+        function renderDetail(d) {{
+          const hdItems = d.hd_detailed.map(x => `<li>${{x}}</li>`).join("");
+          const descItems = d.desc_list.length
+            ? d.desc_list.map(x => `<li>${{x}}</li>`).join("")
+            : "<li>Không trùng sao đặc biệt nào trong bảng.</li>";
+
+          detailEl.innerHTML = `
+            <div>
+              <h3>${{d.icon}} ${{d.solar}} (${{d.weekday}})</h3>
+              <ul>
+                <li><b>Âm lịch:</b> ${{d.lunar}}</li>
+                <li><b>Can Chi ngày:</b> ${{d.canchi}}</li>
+                <li><b>Mệnh của ngày:</b> ${{d.menh_ngay}}</li>
+                <li><b>Đánh giá với tuổi ${{ownerLabel}}:</b> <b>${{d.verdict}}</b> (Điểm: <code>${{d.score}}</code>)</li>
+              </ul>
+              <div class="sub-title">⏰ Giờ Hoàng Đạo (theo chữ Đ gạch chân, giờ lẻ GMT+7):</div>
+              <ul>${{hdItems}}</ul>
+            </div>
+            <div>
+              <h4>🔍 Phân tích tương hợp & Sao trong ngày</h4>
+              <ul>
+                <li><b>Ngũ hành:</b> ${{d.elem_text}}</li>
+                <li><b>Địa chi:</b> ${{d.chi_rel}}</li>
+                <li><b>Cát (Sao Tốt):</b> ${{d.cat}}</li>
+                <li><b>Hung (Sao Xấu):</b> ${{d.hung}}</li>
+              </ul>
+              <div class="sub-title">Mô tả chi tiết theo sao:</div>
+              <ul>${{descItems}}</ul>
+            </div>
+          `;
+        }}
+
+        function selectDay(dayNum) {{
+          selectedDay = dayNum;
+          document.querySelectorAll(".cal-cell").forEach(el => {{
+            el.classList.toggle("selected", Number(el.dataset.day) === dayNum);
+          }});
+          const found = days.find(x => x.day === dayNum) || days[0];
+          renderDetail(found);
+        }}
+
+        function init() {{
+          let html = headers.map(h => `<div class="cal-header">${{h}}</div>`).join("");
+          for (let i = 0; i < firstWeekday; i++) {{
+            html += `<div class="cal-empty"></div>`;
+          }}
+          for (const d of days) {{
+            const cls = d.day === selectedDay ? "cal-cell selected" : "cal-cell";
+            html += `
+              <div class="${{cls}}" data-day="${{d.day}}" onclick="selectDay(${{d.day}})">
+                <span class="cal-solar">${{d.icon}} ${{d.day}}</span>
+                <span class="cal-lunar">${{d.lunar_short}}</span>
+                <span class="cal-canchi">${{d.canchi}}</span>
+              </div>
+            `;
+          }}
+          gridEl.innerHTML = html;
+          const initial = days.find(x => x.day === selectedDay) || days[0];
+          renderDetail(initial);
+        }}
+
+        init();
+      </script>
+    </body>
+    </html>
+    """
+
+    components.html(cal_component_html, height=780, scrolling=True)
 
 # --- TAB 3: BẢNG DỮ LIỆU & XUẤT CSV (MẶC ĐỊNH RÚT GỌN) ---
 with tab_table:
