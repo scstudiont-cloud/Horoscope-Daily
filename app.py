@@ -333,6 +333,23 @@ def evaluate_day_for_owner(elem_score: int, chi_score: int, n_good: int, n_bad: 
     return "Bất lợi / Xấu", "❌", "#ef4444", total
 
 
+def wrap_html(text: str, width: int = 34) -> str:
+    """Tự động xuống dòng bằng <br> để hộp thông tin vừa màn hình dọc điện thoại."""
+    if not text:
+        return "Không"
+    parts, line = [], ""
+    for item in [p.strip() for p in text.split(",") if p.strip()]:
+        candidate = f"{line}, {item}" if line else item
+        if len(candidate) > width and line:
+            parts.append(line)
+            line = item
+        else:
+            line = candidate
+    if line:
+        parts.append(line)
+    return "<br>&nbsp;&nbsp;".join(parts)
+
+
 # ==============================================================================
 # 5. KHU VỰC NHẬP MỆNH CHỦ & ẢNH NỀN (ĐẶT NGAY TRÊN CÙNG)
 # ==============================================================================
@@ -465,9 +482,9 @@ with tab_chart:
             f"Âm lịch: {r['Ngày Âm']}<br>"
             f"Can Chi: {r['Can Chi']} — {r['Mệnh của ngày']}<br>"
             f"Đánh giá: <b>{r['icon']} {r['verdict']}</b> (Điểm: {r['score']})<br>"
-            f"Giờ Hoàng Đạo: {r['Giờ Hoàng Đạo']}<br>"
-            f"Cát: {r['Cát (Sao Tốt)'] or 'Không'}<br>"
-            f"Hung: {r['Hung (Sao Xấu)'] or 'Không'}"
+            f"<b>Giờ Hoàng Đạo:</b><br>&nbsp;&nbsp;{wrap_html(r['Giờ Hoàng Đạo'], 30)}<br>"
+            f"<b>Cát:</b> {wrap_html(r['Cát (Sao Tốt)'], 32)}<br>"
+            f"<b>Hung:</b> {wrap_html(r['Hung (Sao Xấu)'], 32)}"
         )
         for r in records
     ]
@@ -499,28 +516,80 @@ with tab_chart:
         )
     )
     fig.update_layout(
-        height=420,
-        margin=dict(l=16, r=16, t=18, b=28),
+        height=400,
+        margin=dict(l=12, r=12, t=16, b=28),
         paper_bgcolor="rgba(15,23,42,0.45)",
         plot_bgcolor="rgba(15,23,42,0.25)",
-        xaxis=dict(title="Ngày dương lịch", dtick=1, range=[0.5, days_in_month + 0.5]),
+        xaxis=dict(title="Ngày dương lịch", dtick=2, range=[0.5, days_in_month + 0.5]),
         yaxis=dict(
             title="Vận trình",
             tickmode="array",
             tickvals=[-3, -1, 1, 3, 5],
-            ticktext=["Xấu", "Lưu ý", "Bình thường", "Thuận lợi", "Rất thuận"],
+            ticktext=["Xấu", "Lưu ý", "Bình", "Thuận", "Rất tốt"],
             range=[min_y, max_y],
         ),
-        hovermode="x unified",
+        hovermode="closest",
+        hoverlabel=dict(
+            bgcolor="rgba(255, 255, 255, 0.96)",
+            bordercolor="#334155",
+            font=dict(color="#0f172a", size=12),
+            align="left",
+        ),
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
-    c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("🌟 Rất thuận", sum(1 for r in records if r["verdict"] == "Rất thuận lợi"))
-    c2.metric("✅ Thuận lợi", sum(1 for r in records if r["verdict"] == "Thuận lợi"))
-    c3.metric("⚖️ Bình thường", sum(1 for r in records if r["verdict"] == "Bình thường"))
-    c4.metric("⚠️ Lưu ý", sum(1 for r in records if r["verdict"] == "Cần lưu ý"))
-    c5.metric("❌ Bất lợi", sum(1 for r in records if r["verdict"] == "Bất lợi / Xấu"))
+    # Hàng 5 ô thống kê cố định ngang trên cả điện thoại
+    cnt_very_good = sum(1 for r in records if r["verdict"] == "Rất thuận lợi")
+    cnt_good = sum(1 for r in records if r["verdict"] == "Thuận lợi")
+    cnt_normal = sum(1 for r in records if r["verdict"] == "Bình thường")
+    cnt_warn = sum(1 for r in records if r["verdict"] == "Cần lưu ý")
+    cnt_bad = sum(1 for r in records if r["verdict"] == "Bất lợi / Xấu")
+
+    st.markdown(
+        f"""
+        <style>
+        .stats-row {{
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 6px;
+            margin-top: 8px;
+        }}
+        .stat-box {{
+            background: rgba(15, 23, 42, 0.55);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            border-radius: 10px;
+            padding: 8px 4px;
+            text-align: center;
+        }}
+        .stat-label {{
+            font-size: 11px;
+            opacity: 0.9;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }}
+        .stat-val {{
+            font-size: 20px;
+            font-weight: 700;
+            margin-top: 2px;
+        }}
+        @media (max-width: 600px) {{
+            .stats-row {{ gap: 4px; }}
+            .stat-box {{ padding: 6px 2px; }}
+            .stat-label {{ font-size: 9px; }}
+            .stat-val {{ font-size: 16px; }}
+        }}
+        </style>
+        <div class="stats-row">
+            <div class="stat-box"><div class="stat-label">🌟 Rất thuận</div><div class="stat-val">{cnt_very_good}</div></div>
+            <div class="stat-box"><div class="stat-label">✅ Thuận lợi</div><div class="stat-val">{cnt_good}</div></div>
+            <div class="stat-box"><div class="stat-label">⚖️ Bình thường</div><div class="stat-val">{cnt_normal}</div></div>
+            <div class="stat-box"><div class="stat-label">⚠️ Lưu ý</div><div class="stat-val">{cnt_warn}</div></div>
+            <div class="stat-box"><div class="stat-label">❌ Bất lợi</div><div class="stat-val">{cnt_bad}</div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 # --- TAB 2: LỊCH Ô VUÔNG TRUYỀN THỐNG (CHUYỂN NGÀY TỨC THÌ BẰNG JS, KHÔNG RELOAD) ---
 with tab_cal:
